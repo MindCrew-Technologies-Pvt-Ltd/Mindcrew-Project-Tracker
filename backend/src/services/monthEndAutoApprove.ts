@@ -7,9 +7,8 @@
  *
  * Scope — ONLY requests whose approver is an admin, and ONLY that month's:
  *  - Leave requests: status PENDING (no cancellation pending), start date in
- *    the month, and sent to an admin manager (notifiedManagerIds) — or, for
- *    legacy rows with no notified managers, the employee's reporting manager
- *    is an admin.
+ *    the month, and any notified manager OR any of the employee's reporting
+ *    managers is an admin.
  *  - Timesheets: status SUBMITTED, the ISO week has at least one day in the
  *    month, and the employee's reporting manager is an admin.
  *
@@ -27,10 +26,9 @@ const AUTO_NOTE = 'Auto-approved: not reviewed by month-end';
 const isAdminUser = (u: { role: string; jobRoles: string[] }) =>
   u.role === 'ADMIN' || u.jobRoles.some((r) => r.trim().toUpperCase() === 'ADMIN');
 
-/** All spellings an employee ID may be stored in ("MCT-12", "12"). */
-function idVariants(empId: string): string[] {
-  const num = empId.replace('MCT-', '');
-  return [empId, num, `MCT-${num}`];
+/** Canonical form of an employee ID so "MCT-12", "mct-12", " 12 " all match. */
+function normId(empId: string): string {
+  return empId.trim().toUpperCase().replace(/^MCT-?\s*/, '');
 }
 
 /** Day of month on which auto-approval runs: the 30th, or the last day if the month is shorter. */
@@ -65,13 +63,13 @@ export async function autoApproveMonth(year: number, month0: number): Promise<{ 
   // Admin approvers and every spelling of their employee IDs.
   const users = await prisma.user.findMany({ select: { role: true, jobRoles: true, employeeId: true } });
   const adminEmpIds = new Set(
-    users.filter((u) => isAdminUser(u) && u.employeeId).flatMap((u) => idVariants(u.employeeId!)),
+    users.filter((u) => isAdminUser(u) && u.employeeId).map((u) => normId(u.employeeId!)),
   );
   if (adminEmpIds.size === 0) {
     logger.info('[AutoApprove] No admin approvers with an Employee ID — nothing to do');
     return { leaves: 0, timesheets: 0 };
   }
-  const hasAdmin = (ids: string[]) => ids.some((id) => adminEmpIds.has(id));
+  const hasAdmin = (ids: string[]) => ids.some((id) => adminEmpIds.has(normId(id)));
 
   // ── Leave requests ──────────────────────────────────────────────
   const pendingLeaves = await prisma.leaveRequest.findMany({
@@ -79,11 +77,13 @@ export async function autoApproveMonth(year: number, month0: number): Promise<{ 
     include: { user: { select: { managerEmployeeIds: true } } },
   });
   let leaves = 0;
+  let skippedLeaves = 0;
   for (const leave of pendingLeaves) {
-    const adminApprover = leave.notifiedManagerIds.length > 0
-      ? hasAdmin(leave.notifiedManagerIds)
-      : hasAdmin(leave.user.managerEmployeeIds);
-    if (!adminApprover) continue;
+    // Admin approver = any notified manager OR any of the employee's reporting
+    // managers (RMs) is an admin. Employees often notify only some of their
+    // RMs, so checking notified managers alone missed admin-RM requests.
+    const adminApprover = hasAdmin([...leave.notifiedManagerIds, ...leave.user.managerEmployeeIds]);
+    if (!adminApprover) { skippedLeaves += 1; continue; }
 
     const { count } = await prisma.leaveRequest.updateMany({
       where: { id: leave.id, status: 'PENDING' },
@@ -109,10 +109,12 @@ export async function autoApproveMonth(year: number, month0: number): Promise<{ 
     include: { user: { select: { managerEmployeeIds: true } } },
   });
   let timesheets = 0;
+  let skippedWeeks = 0;
   for (const week of submitted) {
     const dates = isoWeekDates(week.isoYear, week.isoWeek);
     const overlapsMonth = dates[0] <= lastDay && dates[6] >= firstDay;
-    if (!overlapsMonth || !hasAdmin(week.user.managerEmployeeIds)) continue;
+    if (!overlapsMonth) continue;
+    if (!hasAdmin(week.user.managerEmployeeIds)) { skippedWeeks += 1; continue; }
 
     const { count } = await prisma.timesheetWeek.updateMany({
       where: { id: week.id, status: 'SUBMITTED' },
@@ -130,7 +132,7 @@ export async function autoApproveMonth(year: number, month0: number): Promise<{ 
   }
 
   const label = `${year}-${String(month0 + 1).padStart(2, '0')}`;
-  logger.info(`[AutoApprove] ${label}: ${leaves} leave request(s), ${timesheets} timesheet(s) auto-approved`);
+  logger.info(`[AutoApprove] ${label}: ${leaves} leave request(s), ${timesheets} timesheet(s) auto-approved (pending in month but no admin approver: ${skippedLeaves} leave(s), ${skippedWeeks} timesheet(s); admin approvers with Employee ID: ${adminEmpIds.size})`);
   if (leaves + timesheets > 0) {
     await prisma.activityLog.create({
       data: {
