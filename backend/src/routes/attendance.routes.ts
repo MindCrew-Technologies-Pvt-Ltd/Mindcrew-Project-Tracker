@@ -41,10 +41,12 @@ const requireHrOrAdmin: RequestHandler = async (req, res, next) => {
 // All routes require authentication
 router.use(authenticate);
 
-// Read-only routes (accessible to all authenticated users)
-router.get('/get-sheets', getSheets);
-router.get('/get-sheet-data/:sheetName', getSheetData);
-router.get('/download-master', downloadMaster);
+// Read-only routes — restricted too: the Attendance Sheet is no longer visible
+// to regular employees (only HR+Manager in the UI; admins keep API access as
+// they already had write access).
+router.get('/get-sheets', requireHrOrAdmin, getSheets);
+router.get('/get-sheet-data/:sheetName', requireHrOrAdmin, getSheetData);
+router.get('/download-master', requireHrOrAdmin, downloadMaster);
 
 // Write/Edit routes (restricted to HR/Admin)
 router.post('/upload-pdf', requireHrOrAdmin, uploadMiddleware, uploadPdf);

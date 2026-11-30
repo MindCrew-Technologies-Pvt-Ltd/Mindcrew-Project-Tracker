@@ -56,6 +56,12 @@ enum NotificationType {
   WEEKLY_UPDATE_REMINDER
   TIMESHEET
   SYSTEM
+  // Leave module (leaves.controller.ts) — without these the notification
+  // insert failed silently, so leave notifications/pushes never went out.
+  LEAVE_REQUEST
+  LEAVE_STATUS
+  LEAVE_CANCEL
+  LEAVE_CANCEL_STATUS
 }
 
 enum TimesheetStatus {

@@ -20,6 +20,7 @@ import SwapHorizIcon from '@mui/icons-material/esm/SwapHoriz';
 import PersonSearchIcon from '@mui/icons-material/esm/PersonSearch';
 import { ROUTES } from '../../constants/routes';
 import { useAuth } from '../../hooks/useAuth';
+import { canAccessAttendanceSheet } from '../../utils/roleGuards';
 
 export const DRAWER_WIDTH = 248;
 export const DRAWER_WIDTH_COLLAPSED = 64;
@@ -215,6 +216,7 @@ const SidebarContent = ({ onClose, collapsed, onToggleCollapse }: ContentProps) 
 
         {employeeNav
           .filter(item => !(isAdmin && item.to === ROUTES.DASHBOARD))
+          .filter(item => item.to !== ROUTES.ATTENDANCE_TRACKER || canAccessAttendanceSheet(user))
           .map((item) => <NavItem key={item.to} item={item} />)}
 
 

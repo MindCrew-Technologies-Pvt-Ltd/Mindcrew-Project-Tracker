@@ -78,8 +78,14 @@ const AppRouter = () => (
         <Route path="/timesheet/reports" element={<TimeReportsPage />} />
         
         {/* HR & Admin only - guarded by backend and UI checks */}
-        <Route path="/admin/attendance-tracker" element={<AttendanceTrackerPage />} />
         <Route path="/admin/flexible-resources" element={<FlexibleResourcesPage />} />
+      </Route>
+    </Route>
+
+    {/* Attendance Sheet — HR + Manager job roles only */}
+    <Route element={<ProtectedRoute requireAttendanceAccess />}>
+      <Route element={<AppLayout />}>
+        <Route path="/admin/attendance-tracker" element={<AttendanceTrackerPage />} />
       </Route>
     </Route>
 
