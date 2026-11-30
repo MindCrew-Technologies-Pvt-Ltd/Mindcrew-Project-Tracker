@@ -6,6 +6,7 @@ import { startCronJobs } from './cron/weeklyReminder';
 import { startAutoSubmitJob } from './cron/autoSubmit';
 import { startDailyReminderJob } from './cron/dailyReminder';
 import { startTimesheetReminderCron } from './cron/timesheetReminder';
+import { startMonthEndAutoApproveJob } from './cron/monthEndAutoApprove';
 import logger from './config/logger';
 import prisma from './config/prisma';
 
@@ -49,6 +50,9 @@ async function main() {
   startDailyReminderJob();
   // Daily 5, 6, 7 PM IST push notification reminder to fill timesheet
   startTimesheetReminderCron();
+  // Month-end (30th) auto-approval of pending leaves/timesheets whose approver
+  // is an Admin / Admin+Manager. Also catches up once at boot after the cutoff.
+  startMonthEndAutoApproveJob();
 }
 
 main().catch((err) => { logger.error('Failed to start:', err); process.exit(1); });
